@@ -62,8 +62,8 @@ sequenceDiagram
     participant AC as application-controller
     participant K8s as Kubernetes API
 
-    Dev->>GH: PR "api: bump image to 6.7.1" (merged)
-    loop every 3 min (or webhook)
+    Dev->>GH: PR "api: bump image to 7.1.1" (merged)
+    loop every 3 min by default, 60 s in this lab (or instantly with a webhook)
         AC->>RS: render desired state for each app
         RS->>GH: git fetch
         RS-->>AC: manifests (Kustomize output)
@@ -88,7 +88,7 @@ flowchart TD
     root["root (Application)<br/>bootstrap/root-app.yaml<br/>created by Terraform"]
     root --> proj["projects/<br/>AppProjects: platform, team-apps"]
     root --> pf["platform apps"]
-    root --> as["ApplicationSet<br/>appsets/apps-appset.yaml"]
+    root --> as["ApplicationSet<br/>appsets/team-apps.yaml"]
 
     pf --> pa["argocd (self-managed)"]
     pf --> pi[traefik]
@@ -240,14 +240,205 @@ The client secret is created by Terraform from `TF_VAR_github_client_secret` as 
 
 ---
 
-## 5. Quick start
+## 5. Argo CD in practice
+
+Answers to common questions, each with a diagram.
+
+### 5.1 What the demo app does
+
+The page is a minimal frontend: static HTML that calls the backend and prints its JSON answer.
+
+```mermaid
+flowchart LR
+    b([Browser]) -->|"http://dev.localhost:8081"| t["Traefik<br/>(ingress, NodePort 30000)"]
+    t -->|"GET /"| w["web (nginx)<br/>serves index.html"]
+    t -->|"GET /api/info"| w
+    w -->|"proxy /api/*"| a["api (podinfo)<br/>returns JSON"]
+    a -->|"password from SealedSecret"| c[("cache (redis)")]
+```
+
+| Field in the JSON | Where it comes from |
+|---|---|
+| `hostname` | The pod that answered (prod has 2, so it changes on refresh) |
+| `version` | `newTag` in the Kustomize overlay, so a rollout is visible here |
+| `message` | The per-environment patch in `overlays/dev` or `overlays/prod` |
+
+podinfo serves an HTML UI on `/` to browsers, so the page calls `/api/info`, which always returns JSON.
+
+### 5.2 How Argo CD notices a change
+
+Argo CD watches **Git manifests only**: the `repoURL` + `targetRevision` + `path` of each Application.
+It does not watch source code or the image registry.
+
+```mermaid
+flowchart TB
+    push["git push to main<br/>(manifest changed)"] --> gh[(GitHub)]
+    subgraph detect["Two ways to find out"]
+      poll["Polling<br/>repo-server runs git fetch<br/>every 3 min (60 s in this lab)"]
+      hook["Webhook<br/>GitHub calls /api/webhook<br/>seconds, needs inbound access"]
+    end
+    gh --> poll
+    gh --> hook
+    poll --> diff{"New commit:<br/>render + diff with live state"}
+    hook --> diff
+    diff -->|same| ok[Synced]
+    diff -->|different| oos[OutOfSync]
+    oos -->|"dev: automated"| sync[Sync]
+    oos -->|"prod: manual"| human["Someone presses Sync<br/>(RBAC-checked)"] --> sync
+```
+
+Force a check at any time: `argocd app get api-dev --refresh`.
+
+### 5.3 From a code release to a deploy (CI + Argo CD)
+
+A Git tag on your **code** does not deploy anything by itself. The last CI step must write the new image
+tag into the repo Argo CD watches, **after** the image push succeeds.
+
+```mermaid
+sequenceDiagram
+    autonumber
+    actor Dev as Developer
+    participant Code as Code repo (API)
+    participant CI as CI (GitHub Actions)
+    participant Reg as Docker Hub
+    participant Cfg as Config repo (this repo)
+    participant Argo as Argo CD
+    participant K8s as Cluster nodes
+
+    Dev->>Code: git tag v7.1.1
+    Code->>CI: trigger release pipeline
+    CI->>CI: build + test
+    CI->>Reg: push image api:7.1.1
+    CI->>Cfg: commit newTag: 7.1.1 (dev) / open PR (prod)
+    Argo->>Cfg: poll: new commit found
+    Argo->>K8s: apply Deployment with api:7.1.1
+    K8s->>Reg: pull api:7.1.1
+    Note over Argo,K8s: Rollback = git revert in the config repo
+```
+
+If the manifest commit lands before the image exists, new pods sit in `ImagePullBackOff` until the
+push finishes (old pods keep serving during a rolling update). Never reuse a tag like `latest`: the
+manifest does not change, so Argo CD sees nothing to do.
+
+### 5.4 Keel vs. Argo CD Image Updater
+
+Image Updater is **optional**. It is only needed when nothing else (your CI) writes the new tag to Git.
+
+```mermaid
+flowchart LR
+    subgraph keel["Keel (not GitOps)"]
+      r1[("Registry<br/>new tag")] --> k[Keel] -->|"patches Deployment<br/>directly"| c1[Cluster]
+      c1 -.->|"differs from Git"| a1["Argo CD selfHeal<br/>reverts it: loop"]
+    end
+    subgraph iu["Argo CD Image Updater (GitOps)"]
+      r2[("Registry<br/>new tag")] --> u[Image Updater] -->|"commits newTag<br/>(needs write access)"| g2[(Git)]
+      g2 --> a2[Argo CD] -->|sync| c2[Cluster]
+    end
+```
+
+| | CI commits the tag (recommended) | Image Updater |
+|---|---|---|
+| Extra component | None | Image Updater in the cluster |
+| Who writes to Git | CI | The cluster |
+| Version choice | Exactly what CI built | Rule-based (`semver ~7.1`, newest build, digest) |
+| Good for | Images you build yourself | Third-party images, many services |
+
+### 5.5 Where the manifests live, and what Argo CD can access
+
+```mermaid
+flowchart LR
+    subgraph A["Option A: manifests in the app repo"]
+      ra["you/api<br/>src/ (ignored)<br/>Dockerfile<br/>deploy/ (watched)"]
+    end
+    subgraph B["Option B: separate config repo (this lab)"]
+      rb1["you/api<br/>code only"] -->|"CI bumps tag"| rb2["you/argo-cd<br/>YAML only (watched)"]
+    end
+    argo[Argo CD] -->|"read: path deploy/"| ra
+    argo -->|"read: apps/*/overlays/*"| rb2
+```
+
+Argo CD can only read repos you give it credentials for (public repos need none):
+
+| Credential | Scope | Use |
+|---|---|---|
+| Deploy key (SSH) | One repo, read-only | Least privilege |
+| GitHub App | Selected repos, read-only contents | Organizations, tokens rotate |
+| Fine-grained PAT | Selected repos | Small setups |
+| Classic PAT | Everything the user sees | Avoid |
+
+On top of that, an `AppProject`'s `sourceRepos` limits which repos its apps may use
+(`projects/team-apps.yaml` allows only this repo).
+
+### 5.6 On-premises with outbound access only
+
+The pull model needs **no inbound ports**. Push-based CI would need to reach the cluster API from outside.
+
+```mermaid
+flowchart LR
+    subgraph onprem["On-premises network (no inbound from internet)"]
+      argo["Argo CD<br/>repo-server"]
+      nodes["Kubernetes nodes<br/>(containerd)"]
+      users([Team via LAN/VPN]) --> ui["Argo CD UI"]
+    end
+    subgraph internet["Internet"]
+      gh[(github.com)]
+      reg[("Docker Hub / ghcr.io")]
+      ci["GitHub Actions"]
+    end
+    argo -->|"HTTPS 443 out: git fetch"| gh
+    nodes -->|"HTTPS 443 out: image pull"| reg
+    ci -->|"push image"| reg
+    ci -->|"commit tag"| gh
+```
+
+Plan for: polling instead of webhooks, `HTTPS_PROXY` on the repo-server **and** on every node's
+container runtime, the company CA if a proxy inspects TLS, Docker Hub rate limits (log in or use a
+pull-through cache such as Harbor). Fully air-gapped: internal Git mirror + internal registry.
+
+### 5.7 Replicas vs. PodDisruptionBudget
+
+`replicas` says how many pods should exist and repairs *after* a pod is gone. A PDB limits how many may
+be evicted *at the same time* during planned work (node drain, upgrade, autoscaler).
+
+```mermaid
+sequenceDiagram
+    participant Op as kubectl drain worker-1
+    participant API as Kubernetes API
+    participant P1 as api pod 1 (worker-1)
+    participant P2 as api pod 2 (worker-1)
+    participant N as new pod (worker-2)
+
+    Note over API: prod: replicas 2, PDB minAvailable 1
+    Op->>API: evict pod 1
+    API-->>Op: allowed (2 ready, 1 must stay)
+    API->>P1: terminate
+    API->>N: replacement scheduled on worker-2
+    Op->>API: evict pod 2
+    API-->>Op: 429 refused (only 1 ready), retry
+    N-->>API: Ready
+    Op->>API: evict pod 2 (retry)
+    API-->>Op: allowed
+    Note over Op,N: Without the PDB both pods go at once: downtime
+```
+
+| Setting | Controls | When |
+|---|---|---|
+| `spec.replicas` | How many pods exist | Always |
+| HPA `minReplicas` | Floor for autoscaling | Autoscaling |
+| `maxUnavailable` (rolling update) | Pods down during your own rollout | Deploys |
+| PodDisruptionBudget | Pods evicted at the same time | Drains, upgrades, autoscaler |
+| Topology spread | Pods on different nodes | Scheduling (covers node crashes) |
+
+---
+
+## 6. Quick start
 
 Requirements: Docker running (give it ~6 GB RAM), `terraform`, `kind`, `kubectl`, `helm`, `argocd`, `kubeseal`, `openssl`.
 
 ```bash
 make keys      # once: Sealed Secrets key pair in .secrets/ (git-ignored, back it up)
 make up        # kind cluster + Argo CD + root app (~5 min)
-make password  # initial admin password (bootstrap only)
+make password  # initial admin password (user: admin, bootstrap only)
 make login     # argocd CLI login
 make status    # list applications
 ```
@@ -265,7 +456,7 @@ make down      # destroy everything
 Argo CD pulls from `main` of https://github.com/marcusvieira88/argo-cd. If you fork, replace the
 repo URL in `bootstrap/`, `projects/`, `platform/argocd/application.yaml` and `appsets/`.
 
-## 6. Repository layout
+## 7. Repository layout
 
 ```
 terraform/         kind cluster, Argo CD Helm release, root Application (bootstrap only)
@@ -277,7 +468,7 @@ apps/<svc>/        Kustomize base + overlays/dev + overlays/prod
 docs/lessons/      hands-on lessons
 ```
 
-## 7. Lessons
+## 8. Lessons
 
 1. [What Argo CD is](docs/lessons/01-what-is-argocd.md)
 2. [First Application](docs/lessons/02-first-application.md)
