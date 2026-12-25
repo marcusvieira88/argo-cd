@@ -10,10 +10,10 @@ server {
     index index.html;
   }
 
-  # The page calls /api/ -> podinfo
+  # /api/* is passed unchanged to podinfo, whose JSON endpoints live under /api/
+  # (its "/" serves an HTML UI to browsers, so the page calls /api/info).
   location /api/ {
     set $api_upstream http://api.${POD_NAMESPACE}.svc.cluster.local:9898;
-    rewrite ^/api/(.*)$ /$1 break;
     proxy_pass $api_upstream;
   }
 
