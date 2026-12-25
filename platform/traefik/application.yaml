@@ -20,6 +20,14 @@ spec:
         ports:
           web:
             nodePort: 30000 # kind maps it to localhost:8081
+        providers:
+          kubernetesIngress:
+            # Write an address into Ingress status, otherwise Argo CD shows the
+            # Ingress (and the app) as Progressing forever on a NodePort setup.
+            publishedService:
+              enabled: false
+            ingressEndpoint:
+              ip: 127.0.0.1
         ingressClass:
           enabled: true
           isDefaultClass: true

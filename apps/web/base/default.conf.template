@@ -1,0 +1,24 @@
+# Rendered at start-up by the nginx image (envsubst) into /etc/nginx/conf.d/default.conf.
+# ${POD_NAMESPACE} comes from the downward API. The api address is resolved per request
+# (resolver + variable), so web starts even if api is not deployed yet: no start-up ordering needed.
+server {
+  listen 8080;
+  resolver kube-dns.kube-system.svc.cluster.local valid=10s ipv6=off;
+
+  location / {
+    root /usr/share/nginx/html;
+    index index.html;
+  }
+
+  # The page calls /api/ -> podinfo
+  location /api/ {
+    set $api_upstream http://api.${POD_NAMESPACE}.svc.cluster.local:9898;
+    rewrite ^/api/(.*)$ /$1 break;
+    proxy_pass $api_upstream;
+  }
+
+  location = /healthz {
+    access_log off;
+    return 200 "ok\n";
+  }
+}

@@ -12,4 +12,4 @@ configMapGenerator:
   - name: web-content
     files:
       - index.html
-      - default.conf
+      - default.conf.template
