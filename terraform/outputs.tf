@@ -9,8 +9,8 @@ output "argocd_url" {
 
 output "demo_urls" {
   value = {
-    dev  = "http://dev.localhost:8000"
-    prod = "http://prod.localhost:8000"
+    dev  = "http://dev.localhost:8081"
+    prod = "http://prod.localhost:8081"
   }
 }
 

@@ -12,3 +12,4 @@ crash.log
 !.secrets/README.md
 
 .DS_Store
+terraform/*-config

@@ -2,7 +2,7 @@
 # 1. Cluster: kind (Kubernetes in Docker), 1 control-plane + N workers.
 #    NodePorts are mapped to localhost:
 #      30443 -> https://localhost:8080  (Argo CD UI/API)
-#      30000 -> http://*.localhost:8000 (Traefik ingress for the demo apps)
+#      30000 -> http://*.localhost:8081 (Traefik ingress for the demo apps)
 # ---------------------------------------------------------------------------
 resource "kind_cluster" "this" {
   name           = var.cluster_name
@@ -23,7 +23,7 @@ resource "kind_cluster" "this" {
       }
       extra_port_mappings {
         container_port = 30000
-        host_port      = 8000
+        host_port      = 8081
         listen_address = "127.0.0.1"
       }
     }
@@ -55,14 +55,6 @@ provider "kubernetes" {
 
 provider "helm" {
   kubernetes = local.k8s
-}
-
-provider "kubectl" {
-  host                   = local.k8s.host
-  client_certificate     = local.k8s.client_certificate
-  client_key             = local.k8s.client_key
-  cluster_ca_certificate = local.k8s.cluster_ca_certificate
-  load_config_file       = false
 }
 
 # ---------------------------------------------------------------------------
@@ -131,9 +123,28 @@ resource "helm_release" "argocd" {
 
 # ---------------------------------------------------------------------------
 # 4. The single root Application (App of Apps). Everything else comes from Git.
+#    bootstrap/root-app.yaml stays the source of truth; it is passed to the small
+#    argo/argocd-apps chart (a Helm release avoids plan-time CRD lookups).
 # ---------------------------------------------------------------------------
-resource "kubectl_manifest" "root_app" {
-  yaml_body = file("${path.module}/../bootstrap/root-app.yaml")
+locals {
+  root_app = yamldecode(file("${path.module}/../bootstrap/root-app.yaml"))
+}
+
+resource "helm_release" "root_app" {
+  name       = "argocd-root"
+  namespace  = kubernetes_namespace_v1.argocd.metadata[0].name
+  repository = "https://argoproj.github.io/argo-helm"
+  chart      = "argocd-apps"
+  version    = "2.0.10"
+
+  values = [yamlencode({
+    applications = {
+      (local.root_app.metadata.name) = merge(local.root_app.spec, {
+        namespace  = local.root_app.metadata.namespace
+        finalizers = local.root_app.metadata.finalizers
+      })
+    }
+  })]
 
   depends_on = [helm_release.argocd, kubernetes_secret_v1.sealed_secrets_key]
 }

@@ -255,8 +255,8 @@ make status    # list applications
 | What | URL |
 |---|---|
 | Argo CD UI (self-signed cert) | https://localhost:8080 |
-| Demo app, dev | http://dev.localhost:8000 |
-| Demo app, prod (sync it first, prod is manual) | http://prod.localhost:8000 |
+| Demo app, dev | http://dev.localhost:8081 |
+| Demo app, prod (sync it first, prod is manual) | http://prod.localhost:8081 |
 
 ```bash
 make down      # destroy everything

@@ -19,7 +19,7 @@ spec:
             type: NodePort
         ports:
           web:
-            nodePort: 30000 # kind maps it to localhost:8000
+            nodePort: 30000 # kind maps it to localhost:8081
         ingressClass:
           enabled: true
           isDefaultClass: true

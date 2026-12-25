@@ -14,9 +14,5 @@ terraform {
       source  = "hashicorp/kubernetes"
       version = "3.6.0"
     }
-    kubectl = {
-      source  = "alekc/kubectl"
-      version = "3.0.4"
-    }
   }
 }

@@ -13,7 +13,7 @@ kubectl kustomize apps/api/overlays/prod
 
 ## Exercise: promote a new version
 1. In `apps/api/overlays/dev/kustomization.yaml` change `newTag: 7.1.0` to `7.0.0`, PR, merge.
-2. Watch `api-dev` roll out (`http://dev.localhost:8000` shows the version).
+2. Watch `api-dev` roll out (`http://dev.localhost:8081` shows the version).
 3. Happy? Same change in `overlays/prod`, PR, merge, then **Sync** `api-prod` (manual in this lab).
 4. Rollback = `git revert` of the commit.
 
