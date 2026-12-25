@@ -1,0 +1,42 @@
+# Business services. Least privilege: only this repo, only dev/prod namespaces,
+# no cluster-wide objects except the Namespace itself.
+apiVersion: argoproj.io/v1alpha1
+kind: AppProject
+metadata:
+  name: team-apps
+  namespace: argocd
+  finalizers:
+    - resources-finalizer.argocd.argoproj.io
+spec:
+  description: Demo services web, api and cache
+  sourceRepos:
+    - https://github.com/marcusvieira88/argo-cd.git
+  destinations:
+    - server: https://kubernetes.default.svc
+      namespace: dev
+    - server: https://kubernetes.default.svc
+      namespace: prod
+  clusterResourceWhitelist:
+    - group: ""
+      kind: Namespace
+  namespaceResourceBlacklist:
+    - group: ""
+      kind: ResourceQuota
+    - group: ""
+      kind: LimitRange
+  # Example of a project-scoped role, e.g. for a CI pipeline token:
+  #   argocd proj role create-token team-apps ci
+  roles:
+    - name: ci
+      description: CI may sync dev apps only
+      policies:
+        - p, proj:team-apps:ci, applications, get, team-apps/*, allow
+        - p, proj:team-apps:ci, applications, sync, team-apps/*-dev, allow
+  # No prod syncs during the weekend freeze (manual syncs need an admin override).
+  syncWindows:
+    - kind: deny
+      schedule: "0 0 * * 6"
+      duration: 48h
+      applications:
+        - "*-prod"
+      manualSync: false

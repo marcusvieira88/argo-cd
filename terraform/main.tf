@@ -1,0 +1,139 @@
+# ---------------------------------------------------------------------------
+# 1. Cluster: kind (Kubernetes in Docker), 1 control-plane + N workers.
+#    NodePorts are mapped to localhost:
+#      30443 -> https://localhost:8080  (Argo CD UI/API)
+#      30000 -> http://*.localhost:8000 (Traefik ingress for the demo apps)
+# ---------------------------------------------------------------------------
+resource "kind_cluster" "this" {
+  name           = var.cluster_name
+  node_image     = var.node_image
+  wait_for_ready = true
+
+  kind_config {
+    kind        = "Cluster"
+    api_version = "kind.x-k8s.io/v1alpha4"
+
+    node {
+      role = "control-plane"
+
+      extra_port_mappings {
+        container_port = 30443
+        host_port      = 8080
+        listen_address = "127.0.0.1"
+      }
+      extra_port_mappings {
+        container_port = 30000
+        host_port      = 8000
+        listen_address = "127.0.0.1"
+      }
+    }
+
+    dynamic "node" {
+      for_each = range(var.worker_count)
+      content {
+        role = "worker"
+      }
+    }
+  }
+}
+
+locals {
+  k8s = {
+    host                   = kind_cluster.this.endpoint
+    client_certificate     = kind_cluster.this.client_certificate
+    client_key             = kind_cluster.this.client_key
+    cluster_ca_certificate = kind_cluster.this.cluster_ca_certificate
+  }
+}
+
+provider "kubernetes" {
+  host                   = local.k8s.host
+  client_certificate     = local.k8s.client_certificate
+  client_key             = local.k8s.client_key
+  cluster_ca_certificate = local.k8s.cluster_ca_certificate
+}
+
+provider "helm" {
+  kubernetes = local.k8s
+}
+
+provider "kubectl" {
+  host                   = local.k8s.host
+  client_certificate     = local.k8s.client_certificate
+  client_key             = local.k8s.client_key
+  cluster_ca_certificate = local.k8s.cluster_ca_certificate
+  load_config_file       = false
+}
+
+# ---------------------------------------------------------------------------
+# 2. Secrets that must exist before GitOps starts (they are NOT in Git).
+# ---------------------------------------------------------------------------
+
+# Our own Sealed Secrets key pair. The controller picks up any secret with this
+# label, so SealedSecrets committed to Git keep working after the cluster is
+# destroyed and created again. In production you back this key up the same way.
+resource "kubernetes_secret_v1" "sealed_secrets_key" {
+  metadata {
+    name      = "sealed-secrets-bootstrap-key"
+    namespace = "kube-system"
+    labels = {
+      "sealedsecrets.bitnami.com/sealed-secrets-key" = "active"
+    }
+  }
+  type = "kubernetes.io/tls"
+  data = {
+    "tls.crt" = file("${var.sealed_secrets_key_dir}/tls.crt")
+    "tls.key" = file("${var.sealed_secrets_key_dir}/tls.key")
+  }
+}
+
+resource "kubernetes_namespace_v1" "argocd" {
+  metadata {
+    name = "argocd"
+  }
+}
+
+# GitHub OAuth client secret for Dex (SSO, lesson 7). Only created when set.
+resource "kubernetes_secret_v1" "dex_github" {
+  count = var.github_client_secret == "" ? 0 : 1
+
+  metadata {
+    name      = "argocd-dex-github"
+    namespace = kubernetes_namespace_v1.argocd.metadata[0].name
+    labels = {
+      "app.kubernetes.io/part-of" = "argocd" # required so Argo CD can read it
+    }
+  }
+  data = {
+    clientSecret = var.github_client_secret
+  }
+}
+
+# ---------------------------------------------------------------------------
+# 3. Argo CD, installed once. It uses the SAME values file as the
+#    self-managing Application (platform/argocd), so the handover is clean.
+#    After the first apply, Argo CD owns its own upgrades: Terraform ignores it.
+# ---------------------------------------------------------------------------
+resource "helm_release" "argocd" {
+  name       = "argocd"
+  namespace  = kubernetes_namespace_v1.argocd.metadata[0].name
+  repository = "https://argoproj.github.io/argo-helm"
+  chart      = "argo-cd"
+  version    = var.argocd_chart_version
+  values     = [file("${path.module}/../platform/argocd/values.yaml")]
+  wait       = true
+  timeout    = 600
+
+  lifecycle {
+    ignore_changes = all
+  }
+}
+
+# ---------------------------------------------------------------------------
+# 4. The single root Application (App of Apps). Everything else comes from Git.
+# ---------------------------------------------------------------------------
+resource "kubectl_manifest" "root_app" {
+  yaml_body = file("${path.module}/../bootstrap/root-app.yaml")
+
+  depends_on = [helm_release.argocd, kubernetes_secret_v1.sealed_secrets_key]
+}

@@ -1,0 +1,31 @@
+# Argo CD manages itself: chart from the Helm repo, values from this Git repo.
+# Upgrade Argo CD = change targetRevision here (and in terraform/variables.tf) via a PR.
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: argocd
+  namespace: argocd
+spec:
+  project: platform
+  sources:
+    - repoURL: https://argoproj.github.io/argo-helm
+      chart: argo-cd
+      targetRevision: 10.20.14
+      helm:
+        releaseName: argocd
+        ignoreMissingValueFiles: true
+        valueFiles:
+          - $values/platform/argocd/values.yaml
+          - $values/platform/argocd/values-sso.yaml # created in lesson 7
+    - repoURL: https://github.com/marcusvieira88/argo-cd.git
+      targetRevision: main
+      ref: values
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: argocd
+  syncPolicy:
+    automated:
+      prune: false   # never auto-delete pieces of Argo CD itself
+      selfHeal: true
+    syncOptions:
+      - ServerSideApply=true # Argo CD CRDs are too big for client-side apply

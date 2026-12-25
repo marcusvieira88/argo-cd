@@ -1,0 +1,18 @@
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: web
+  annotations:
+    argocd.argoproj.io/sync-wave: "1" # after Deployment/Service (wave 0)
+spec:
+  rules:
+    - host: ENV.localhost # patched per overlay
+      http:
+        paths:
+          - path: /
+            pathType: Prefix
+            backend:
+              service:
+                name: web
+                port:
+                  name: http

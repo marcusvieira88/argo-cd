@@ -1,0 +1,77 @@
+# Values for the argo/argo-cd chart. Used by Terraform (first install) AND by the
+# self-managing Application, so both always render the same thing.
+global:
+  domain: localhost:8080
+
+configs:
+  cm:
+    url: https://localhost:8080
+    # Lab: poll Git every 60s instead of 180s. In production use a GitHub webhook.
+    timeout.reconciliation: 60s
+    # Kept on until SSO works (lesson 7), then set to "false".
+    admin.enabled: true
+    # Don't show Endpoints/EndpointSlices noise in the UI.
+    resource.exclusions: |
+      - apiGroups: ["discovery.k8s.io"]
+        kinds: ["EndpointSlice"]
+      - apiGroups: [""]
+        kinds: ["Endpoints"]
+
+  rbac:
+    # Anyone who logs in but has no group mapping can only look.
+    policy.default: role:readonly
+    scopes: "[groups, email]"
+    policy.csv: |
+      # developer: see everything in team-apps, sync only the dev apps
+      p, role:developer, applications, get,  team-apps/*,     allow
+      p, role:developer, applications, sync, team-apps/*-dev, allow
+      p, role:developer, logs,         get,  team-apps/*,     allow
+      # GitHub teams (org:team) -> roles, used once SSO is on (lesson 7)
+      g, marcusvieira88-lab:argo-developers, role:developer
+      g, marcusvieira88-lab:argo-admins,     role:admin
+
+  params:
+    # Lab only: the controller pushes status fast enough on a laptop.
+    controller.status.processors: 10
+    controller.operation.processors: 5
+
+server:
+  service:
+    type: NodePort
+    nodePortHttps: 30443 # kind maps it to https://localhost:8080
+    nodePortHttp: 30480
+  resources:
+    requests: { cpu: 50m, memory: 128Mi }
+    limits: { memory: 256Mi }
+
+controller:
+  resources:
+    requests: { cpu: 100m, memory: 256Mi }
+    limits: { memory: 1Gi }
+
+repoServer:
+  resources:
+    requests: { cpu: 50m, memory: 128Mi }
+    limits: { memory: 512Mi }
+
+applicationSet:
+  resources:
+    requests: { cpu: 20m, memory: 64Mi }
+    limits: { memory: 128Mi }
+
+dex:
+  enabled: true
+  resources:
+    requests: { cpu: 10m, memory: 32Mi }
+    limits: { memory: 64Mi }
+
+redis:
+  resources:
+    requests: { cpu: 20m, memory: 64Mi }
+    limits: { memory: 128Mi }
+
+notifications:
+  enabled: true
+  resources:
+    requests: { cpu: 10m, memory: 32Mi }
+    limits: { memory: 64Mi }

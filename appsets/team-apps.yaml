@@ -1,0 +1,64 @@
+# Generates one Application per (service folder under apps/) x (environment):
+#   web-dev, api-dev, cache-dev, web-prod, api-prod, cache-prod
+# Add a new service = add apps/<name>/{base,overlays/dev,overlays/prod}. Nothing else.
+apiVersion: argoproj.io/v1alpha1
+kind: ApplicationSet
+metadata:
+  name: team-apps
+  namespace: argocd
+spec:
+  goTemplate: true
+  goTemplateOptions: ["missingkey=error"]
+  generators:
+    - matrix:
+        generators:
+          - git:
+              repoURL: https://github.com/marcusvieira88/argo-cd.git
+              revision: main
+              directories:
+                - path: apps/*
+          - list:
+              elements:
+                - env: dev
+                - env: prod
+  # Safety net: deleting the ApplicationSet (or a generated app) must not delete workloads.
+  syncPolicy:
+    preserveResourcesOnDeletion: true
+  template:
+    metadata:
+      name: "{{.path.basename}}-{{.env}}"
+      labels:
+        env: "{{.env}}"
+        service: "{{.path.basename}}"
+    spec:
+      project: team-apps
+      source:
+        repoURL: https://github.com/marcusvieira88/argo-cd.git
+        targetRevision: main
+        path: "apps/{{.path.basename}}/overlays/{{.env}}"
+      destination:
+        server: https://kubernetes.default.svc
+        namespace: "{{.env}}"
+      syncPolicy:
+        syncOptions:
+          - CreateNamespace=true
+          - PruneLast=true
+        managedNamespaceMetadata:
+          labels:
+            pod-security.kubernetes.io/enforce: restricted
+        retry:
+          limit: 3
+          backoff:
+            duration: 10s
+            factor: 2
+            maxDuration: 2m
+  # dev: fully automated (auto-sync, prune, self-heal).
+  # prod: no automated block -> someone with rights must press Sync.
+  templatePatch: |
+    {{- if eq .env "dev" }}
+    spec:
+      syncPolicy:
+        automated:
+          prune: true
+          selfHeal: true
+    {{- end }}

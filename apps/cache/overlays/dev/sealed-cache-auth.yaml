@@ -1,0 +1,13 @@
+---
+apiVersion: bitnami.com/v1alpha1
+kind: SealedSecret
+metadata:
+  name: cache-auth
+  namespace: dev
+spec:
+  encryptedData:
+    password: AgBwQfdmoYbLZjL/pgCPvzHnO99Lt5XKm1RWupBR+h6ATHd6wqo2L+T8JWgbq2Yz25APDl4afwl7lTd2yu+u9MWmvpGn8xIgvvKOP/ttZ1deU6wOHXuUslxP2qBLowRqxH1ENNXEnhHTaUKUAklCzPFLgemIZ0ORU+xfKzdlt7LfN1aqDdx8JIDGmY97AtVtHw3lprLKM/FXlUiC9cXYg17NJYqt4/ko2TfM+Lxttk2o1VnyzeD7j1b+91Q0hVm+U+dMRMuotZCixxbfBDB1/xMblJJLuFk7Z+L7Pj0KX1v7gSM+DiZRU7nWM87GFpIu+I/AKkYImZ84ZshiOWsOEzeqINoo4r6Gwd+jQO07OxCpskTWU72H77BXlXEMroQjk5DKs4/SQ4AoI0D+scE6l7ik8OaJ6o7RRtTGuTve1+dYXyb4AHsWVZRa6rjenkqjH5skqTk8A6i383zQQ5v5e1P5R9IoaqAQgb5txWjW+hGPdlPaWktAutG7S3pTzzc5JKPjK1KB5IsFsHxQSEK19mBVYZ0mIilOFr0FlcFILiHimh1PSeO2jsz/0biON7ck+golj+z4khmLX+XRGPr4VGUNHcVaekHEMZLfdZwECz76+R/0BO9JRpEKjXckoAL2xHZxTWwTlOjGMMvRC8bqW6A8jNZ0FW/MGM9g3UMIa2HjwFTFDA4Yy07KYh8VtxWHDDIEL36xRuuR/1dKcmO+qNB/zwDg5w/Ngx/3VVvV+rXEVg==
+  template:
+    metadata:
+      name: cache-auth
+      namespace: dev

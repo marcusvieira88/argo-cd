@@ -1,0 +1,46 @@
+# PreSync hook: runs BEFORE every sync of the api app, e.g. a DB migration.
+# Here it waits until the cache answers and records a "schema version".
+# If it fails, the sync stops and the old api version keeps running.
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: api-migrate # recreated on every sync (BeforeHookCreation)
+  annotations:
+    argocd.argoproj.io/hook: PreSync
+    argocd.argoproj.io/hook-delete-policy: BeforeHookCreation,HookSucceeded
+spec:
+  backoffLimit: 3
+  activeDeadlineSeconds: 300
+  ttlSecondsAfterFinished: 600
+  template:
+    spec:
+      restartPolicy: Never
+      securityContext:
+        runAsNonRoot: true
+        seccompProfile:
+          type: RuntimeDefault
+        runAsUser: 999
+      containers:
+        - name: migrate
+          image: redis:8.6.10-alpine
+          env:
+            - name: REDISCLI_AUTH
+              valueFrom:
+                secretKeyRef:
+                  name: cache-auth
+                  key: password
+          command:
+            - sh
+            - -c
+            - |
+              until redis-cli -h cache ping | grep -q PONG; do echo "waiting for cache"; sleep 3; done
+              redis-cli -h cache set schema_version 1
+              echo "migration done"
+          resources:
+            requests: { cpu: 10m, memory: 16Mi }
+            limits: { memory: 32Mi }
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: ["ALL"]

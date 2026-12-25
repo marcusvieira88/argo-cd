@@ -1,0 +1,33 @@
+# Sealed Secrets controller. It uses the key pair Terraform created in kube-system
+# (label sealedsecrets.bitnami.com/sealed-secrets-key=active), so the encrypted
+# secrets in Git survive a cluster rebuild.
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: sealed-secrets
+  namespace: argocd
+  finalizers:
+    - resources-finalizer.argocd.argoproj.io
+spec:
+  project: platform
+  source:
+    repoURL: https://bitnami.github.io/sealed-secrets
+    chart: sealed-secrets
+    targetRevision: 2.22.0
+    helm:
+      releaseName: sealed-secrets-controller
+      valuesObject:
+        fullnameOverride: sealed-secrets-controller # the name kubeseal looks for
+        keyrenewperiod: "0" # lab: keep our bootstrap key, don't rotate
+        resources:
+          requests: { cpu: 20m, memory: 64Mi }
+          limits: { memory: 128Mi }
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: kube-system
+  syncPolicy:
+    automated:
+      prune: true
+      selfHeal: true
+    syncOptions:
+      - ServerSideApply=true

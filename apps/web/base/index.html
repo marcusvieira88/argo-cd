@@ -1,0 +1,23 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Argo lab</title>
+  <style>
+    body { font-family: system-ui, sans-serif; max-width: 40rem; margin: 3rem auto; padding: 0 1rem; }
+    pre { background: #f4f4f4; padding: 1rem; overflow-x: auto; }
+  </style>
+</head>
+<body>
+  <h1>Argo lab: <span id="env">?</span></h1>
+  <p>This page is served by <b>web</b> (nginx). Below is the live answer of <b>api</b> (podinfo), which uses <b>cache</b> (redis).</p>
+  <pre id="out">loading...</pre>
+  <script>
+    document.getElementById("env").textContent = location.hostname.split(".")[0];
+    fetch("/api/").then(r => r.json())
+      .then(j => document.getElementById("out").textContent = JSON.stringify(j, null, 2))
+      .catch(e => document.getElementById("out").textContent = "api not reachable: " + e);
+  </script>
+</body>
+</html>

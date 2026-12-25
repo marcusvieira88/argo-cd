@@ -1,0 +1,25 @@
+# Cluster add-ons, owned by the platform team. Broad rights, few sources.
+apiVersion: argoproj.io/v1alpha1
+kind: AppProject
+metadata:
+  name: platform
+  namespace: argocd
+  finalizers:
+    - resources-finalizer.argocd.argoproj.io
+spec:
+  description: Cluster add-ons (Argo CD itself, ingress, sealed-secrets)
+  sourceRepos:
+    - https://github.com/marcusvieira88/argo-cd.git
+    - https://argoproj.github.io/argo-helm
+    - https://traefik.github.io/charts
+    - https://bitnami.github.io/sealed-secrets
+  destinations:
+    - server: https://kubernetes.default.svc
+      namespace: argocd
+    - server: https://kubernetes.default.svc
+      namespace: traefik
+    - server: https://kubernetes.default.svc
+      namespace: kube-system
+  clusterResourceWhitelist:
+    - group: "*"
+      kind: "*"

@@ -1,0 +1,14 @@
+# Terraform
+terraform/.terraform/
+terraform/*.tfstate
+terraform/*.tfstate.*
+terraform/.terraform.lock.hcl.bak
+terraform/*.tfvars
+terraform/kubeconfig
+crash.log
+
+# Sealed Secrets private key (keep it safe, never commit it)
+.secrets/*
+!.secrets/README.md
+
+.DS_Store

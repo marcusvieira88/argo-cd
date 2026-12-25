@@ -1,0 +1,21 @@
+# Lesson 7: copy to values-sso.yaml, fill in clientID and org, commit and push.
+# The client SECRET is not here: Terraform stores it in the Secret argocd-dex-github
+# (from TF_VAR_github_client_secret) and Dex reads it with $secret:key syntax.
+configs:
+  cm:
+    dex.config: |
+      connectors:
+        - type: github
+          id: github
+          name: GitHub
+          config:
+            clientID: <github-oauth-app-client-id>
+            clientSecret: $argocd-dex-github:clientSecret
+            orgs:
+              - name: marcusvieira88-lab
+                teams:
+                  - argo-admins
+                  - argo-developers
+            teamNameField: slug
+    # After you logged in once with GitHub and checked you are admin:
+    # admin.enabled: "false"

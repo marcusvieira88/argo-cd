@@ -1,0 +1,15 @@
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+labels:
+  - pairs:
+      app.kubernetes.io/part-of: argo-lab
+resources:
+  - deployment.yaml
+  - service.yaml
+  - ingress.yaml
+# The hash suffix in the ConfigMap name makes pods restart when the content changes.
+configMapGenerator:
+  - name: web-content
+    files:
+      - index.html
+      - default.conf
