@@ -429,6 +429,52 @@ sequenceDiagram
 | PodDisruptionBudget | Pods evicted at the same time | Drains, upgrades, autoscaler |
 | Topology spread | Pods on different nodes | Scheduling (covers node crashes) |
 
+### 5.8 How secrets work
+
+Plain Kubernetes `Secret`s never go into Git. The lab uses two paths:
+
+- **App secrets** (the Redis password): encrypted with **Sealed Secrets** and committed as a `SealedSecret`.
+- **Bootstrap secrets** (the Sealed Secrets private key, the GitHub OAuth client secret): created by **Terraform** from local files and environment variables, never committed.
+
+```mermaid
+sequenceDiagram
+    autonumber
+    actor Dev as Developer (laptop)
+    participant TF as Terraform
+    participant Git as GitHub repo
+    participant Argo as Argo CD
+    participant SS as sealed-secrets controller
+    participant K8s as Kubernetes
+    participant Pod as cache / api pods
+
+    Note over Dev: make keys: key pair in .secrets/ (git-ignored, back it up)
+    Dev->>TF: make up
+    TF->>K8s: Secret sealed-secrets-bootstrap-key (private key, kube-system)
+    TF->>K8s: Secret argocd-dex-github (from TF_VAR_github_client_secret, optional)
+
+    Note over Dev: make seal PASSWORD=... uses the PUBLIC cert only
+    Dev->>Dev: kubeseal encrypts the password for dev and prod
+    Dev->>Git: commit sealed-cache-auth.yaml (ciphertext, safe in Git)
+    Argo->>Git: poll: new commit
+    Argo->>K8s: apply SealedSecret cache-auth
+    SS->>K8s: decrypt with private key, create Secret cache-auth
+    K8s->>Pod: env REDIS_PASSWORD / PODINFO_CACHE_PASSWORD
+    Note over SS,K8s: --scope strict: only decrypts as cache-auth in its own namespace
+```
+
+| What | Where it lives | In Git? |
+|---|---|---|
+| Sealed Secrets public cert | `sealed-secrets-cert.pem` | Yes (public, used to encrypt) |
+| Sealed Secrets private key | `.secrets/tls.key` on your laptop, then `kube-system` | **No**, back it up |
+| Redis password | `apps/cache/overlays/*/sealed-cache-auth.yaml` | Yes, encrypted |
+| GitHub OAuth client secret | `TF_VAR_github_client_secret` env var, then `argocd/argocd-dex-github` | **No** |
+| Argo CD initial admin password | `argocd/argocd-initial-admin-secret`, generated at install | **No** |
+
+Because Terraform loads the **same** key on every `make up`, the SealedSecrets in Git still decrypt
+after the cluster is destroyed and rebuilt. Rotating a password: `make seal PASSWORD=...`, commit, then
+restart the pods (they read env vars at start). In production, External Secrets Operator reading from a
+secret manager (AWS Secrets Manager, Vault...) is the common alternative. See lesson 9.
+
 ---
 
 ## 6. Quick start
