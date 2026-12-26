@@ -79,19 +79,14 @@ resource "kubernetes_secret_v1" "sealed_secrets_key" {
   }
 }
 
-resource "kubernetes_namespace_v1" "argocd" {
-  metadata {
-    name = "argocd"
-  }
-}
-
 # GitHub OAuth client secret for Dex (SSO, lesson 7). Only created when set.
+# Created after Argo CD (in the namespace Helm made); Dex reads it at runtime.
 resource "kubernetes_secret_v1" "dex_github" {
   count = var.github_client_secret == "" ? 0 : 1
 
   metadata {
     name      = "argocd-dex-github"
-    namespace = kubernetes_namespace_v1.argocd.metadata[0].name
+    namespace = helm_release.argocd.namespace
     labels = {
       "app.kubernetes.io/part-of" = "argocd" # required so Argo CD can read it
     }
@@ -106,15 +101,20 @@ resource "kubernetes_secret_v1" "dex_github" {
 #    self-managing Application (platform/argocd), so the handover is clean.
 #    After the first apply, Argo CD owns its own upgrades: Terraform ignores it.
 # ---------------------------------------------------------------------------
+# Helm creates the argocd namespace. It is deliberately NOT a Terraform resource:
+# on destroy Terraform would wait for it to empty, but Argo CD (already removed)
+# can no longer clear its Application finalizers, so it would hang in Terminating.
+# `terraform destroy` deletes the kind cluster, which removes everything inside.
 resource "helm_release" "argocd" {
-  name       = "argocd"
-  namespace  = kubernetes_namespace_v1.argocd.metadata[0].name
-  repository = "https://argoproj.github.io/argo-helm"
-  chart      = "argo-cd"
-  version    = var.argocd_chart_version
-  values     = [file("${path.module}/../platform/argocd/values.yaml")]
-  wait       = true
-  timeout    = 600
+  name             = "argocd"
+  namespace        = "argocd"
+  create_namespace = true
+  repository       = "https://argoproj.github.io/argo-helm"
+  chart            = "argo-cd"
+  version          = var.argocd_chart_version
+  values           = [file("${path.module}/../platform/argocd/values.yaml")]
+  wait             = true
+  timeout          = 600
 
   lifecycle {
     ignore_changes = all
@@ -132,7 +132,7 @@ locals {
 
 resource "helm_release" "root_app" {
   name       = "argocd-root"
-  namespace  = kubernetes_namespace_v1.argocd.metadata[0].name
+  namespace  = helm_release.argocd.namespace
   repository = "https://argoproj.github.io/argo-helm"
   chart      = "argocd-apps"
   version    = "2.0.10"
